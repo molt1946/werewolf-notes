@@ -34,15 +34,17 @@ test("test_create_game_12_sheriff", () => {
   const g = WN.createGame(12, true, 1000);
   assertEq(g.id, "g_1000"); assertEq(g.title, "無標題"); assertEq(g.tab, "edit");
   assertEq(Object.keys(g.players).length, 12);
-  assertEq(g.days.length, 1);
-  assertEq(g.days[0].votes["12"], "-");
-  assertEq(g.sheriff.chief, "-"); assertEq(g.sheriff.pkVotes, null);
-  assertEq(g.sheriff.status, {});
+  assertEq(g.days, [{ note: "" }]);
+  assertEq(g.sheriff, { note: "" });
 });
 test("test_create_game_10_normal_has_no_sheriff", () => {
   const g = WN.createGame(10, false, 1);
   assertEq(g.sheriff, null);
-  assertEq(Object.keys(g.days[0].votes), ["1","2","3","4","5","6","7","8","9","10"]);
+  assertEq(Object.keys(g.players), ["1","2","3","4","5","6","7","8","9","10"]);
+});
+test("test_storage_key_is_v2", () => {
+  // Why: v1 data had a different shape; v2 must never read or overwrite it.
+  assertEq(WN.STORAGE_KEY, "werewolf-notes-v2");
 });
 test("test_save_load_roundtrip", () => {
   const s = fakeStorage(); const data = { games: [WN.createGame(10, true, 5)] };
@@ -53,7 +55,7 @@ test("test_load_corrupt_backs_up", () => {
   // Why: the first save after a corrupt load must not destroy the only copy.
   const s = fakeStorage(); s.setItem(WN.STORAGE_KEY, "{broken");
   assertEq(WN.load(s), { games: [] });
-  const backupKey = [...s.keys()].find(k => k.startsWith("werewolf-notes-v1-corrupt-"));
+  const backupKey = [...s.keys()].find(k => k.startsWith("werewolf-notes-v2-corrupt-"));
   assertEq(s.getItem(backupKey), "{broken");
 });
 test("test_load_corrupt_backup_failure_throws", () => {
@@ -71,68 +73,47 @@ test("test_load_corrupt_backup_failure_throws", () => {
   assertEq(s.getItem(WN.STORAGE_KEY), "{broken");
 });
 
-test("test_cycle_run", () => {
-  const sh = WN.createGame(12, true, 1).sheriff;
-  WN.cycleRun(sh, 3); assertEq(sh.status["3"], "run");
-  WN.cycleRun(sh, 3); assertEq(sh.status["3"], "withdraw");
-  WN.cycleRun(sh, 3); assertEq("3" in sh.status, false);
+test("test_shortcuts_seats_then_words", () => {
+  // Why: the user taps these instead of typing; seats match the table size, and word rows follow the user's layout.
+  assertEq(WN.shortcuts(12), [
+    ["01", "02", "03", "04", "05", "06", "✕"], ["07", "08", "09", "10", "11", "12", "⇦"],
+    ["好人", "狼", "警長", "預", "女", "發言", "順", "逆"],
+    ["查殺", "金水", "銀水", "昨晚", "平安夜", "出局", "↵"],
+    ["跳", "發", "毒", "帶", "站邊", "投", "遺言", "，", "。"]]);
+  // 10 players: two rows of five, not 6+4.
+  assertEq(WN.shortcuts(10).slice(0, 2), [["01", "02", "03", "04", "05", "✕"], ["06", "07", "08", "09", "10", "⇦"]]);
 });
-test("test_vote_options_size10", () => {
-  const vals = WN.voteOptions(10).map(o => o[0]);
-  assertEq(vals.slice(0, 3), ["-", "abstain", "selfdestruct"]);
-  assertEq(vals.includes("11"), false); assertEq(vals.length, 13);
+test("test_insert_snippet_adds_space_at_caret", () => {
+  // Why: taps land where the caret is, and the trailing space keeps 05 then 06 from becoming "0506".
+  let r = WN.applyShortcut("", 0, 0, "05");
+  r = WN.applyShortcut(r.value, r.caret, r.caret, "06");
+  assertEq(r, { value: "05 06 ", caret: 6 });
+  assertEq(WN.applyShortcut("456X7", 3, 4, "投票"), { value: "456投票 7", caret: 6 });
 });
-test("test_seat_labels_two_digits", () => {
-  // Why: the user reads seats as 01..12 everywhere; values stay plain numbers so stored data is unchanged.
-  assertEq(WN.voteOptions(12)[3], ["1", "01"]);
-  assertEq(WN.voteOptions(12)[14], ["12", "12"]);
-  const sh = WN.createGame(12, true, 1).sheriff; sh.status = { "3": "run" };
-  assertEq(WN.sheriffVoteOptions(sh, "-")[3], ["3", "03"]);
+test("test_backspace_button_deletes_like_the_key", () => {
+  // Why: fixing a wrong tap must not need the keyboard; it removes one character, or the selection if any.
+  assertEq(WN.applyShortcut("05 06 ", 6, 6, "⇦"), { value: "05 06", caret: 5 });
+  assertEq(WN.applyShortcut("05 06 ", 3, 5, "⇦"), { value: "05  ", caret: 3 });
+  assertEq(WN.applyShortcut("05", 0, 0, "⇦"), { value: "05", caret: 0 });
 });
-test("test_sheriff_vote_options_only_running", () => {
-  const sh = WN.createGame(12, true, 1).sheriff;
-  sh.status = { "5": "run", "2": "run", "7": "withdraw" };
-  assertEq(WN.sheriffVoteOptions(sh, "-").map(o => o[0]), ["-", "abstain", "selfdestruct", "2", "5"]);
-});
-test("test_sheriff_vote_options_keep_current", () => {
-  // Why: withdrawing must never silently erase a vote the user already recorded.
-  const sh = WN.createGame(12, true, 1).sheriff; sh.status = { "2": "run", "7": "withdraw" };
-  assertEq(WN.sheriffVoteOptions(sh, "7").map(o => o[0]), ["-", "abstain", "selfdestruct", "2", "7"]);
-});
-test("test_badge_options", () => assertEq(WN.badgeOptions(10).slice(0, 2).map(o => o[0]), ["-", "tear"]));
-test("test_toggle_death_multi_sorted", () => {
-  const d = WN.newDay(12); WN.toggleDeath(d, 10); WN.toggleDeath(d, 7);
-  assertEq(d.deaths, [7, 10]); WN.toggleDeath(d, 10); assertEq(d.deaths, [7]);
-});
-test("test_out_is_multi_select", () => {
-  // Why: one vote-out can take others with it (e.g. a wolf king shoots someone), so 出局 holds several seats.
-  const d = WN.newDay(12); assertEq(d.out, []);
-  WN.toggleOut(d, 4); WN.toggleOut(d, 1); assertEq(d.out, [1, 4]);
-  WN.toggleOut(d, 4); assertEq(d.out, [1]);
-});
-test("test_load_migrates_single_out", () => {
-  // Why: games saved before 出局 became multi-select must still open with their recorded value.
-  const s = fakeStorage(); const g = WN.createGame(10, false, 1);
-  g.days[0].out = "4"; WN.addDay(g); g.days[1].out = "-";
-  s.setItem(WN.STORAGE_KEY, JSON.stringify({ games: [g] }));
-  const days = WN.load(s).games[0].days;
-  assertEq(days[0].out, [4]); assertEq(days[1].out, []);
+test("test_newline_button_inserts_line_break", () => {
+  // Why: the ↵ (換行) button starts a new line for the next record; a label or trailing space there would be noise.
+  assertEq(WN.applyShortcut("07 ", 3, 3, "↵"), { value: "07 \n", caret: 4 });
 });
 test("test_toggle_mark", () => {
   const p = { mark: null, note: "" };
-  WN.toggleMark(p, "wolf"); assertEq(p.mark, "wolf");
+  WN.toggleMark(p, "bad"); assertEq(p.mark, "bad");
   WN.toggleMark(p, "third"); assertEq(p.mark, "third");
   WN.toggleMark(p, "third"); assertEq(p.mark, null);
+});
+test("test_marks_have_no_wolf", () => {
+  // Why: v2 dropped 狼 to keep the row short; 壞 covers it.
+  assertEq(WN.MARKS.map(m => m[1]), ["好", "神", "民", "壞", "三"]);
 });
 test("test_days_add_remove_keeps_first", () => {
   const g = WN.createGame(10, false, 1);
   WN.addDay(g); assertEq(g.days.length, 2);
   WN.removeLastDay(g); WN.removeLastDay(g); assertEq(g.days.length, 1);
-});
-test("test_pk_add_remove", () => {
-  const d = WN.newDay(10); WN.addPk(d, 10); assertEq(d.pkVotes["10"], "-");
-  d.pkVotes["1"] = "4"; WN.addPk(d, 10); assertEq(d.pkVotes["1"], "4"); // second add is a no-op
-  WN.removePk(d); assertEq(d.pkVotes, null);
 });
 
 log(results.passed + " passed, " + results.failed + " failed");

@@ -1,25 +1,10 @@
 // Data model and persistence for werewolf-notes. Exposes window.WN.
 (function () {
-  var STORAGE_KEY = "werewolf-notes-v1";
+  // v2 uses a new key: v1 games had structured fields v2 no longer shows, and the user chose not to carry them over.
+  var STORAGE_KEY = "werewolf-notes-v2";
 
-  function newVotes(size) {
-    var votes = {};
-    for (var i = 1; i <= size; i++) votes[String(i)] = "-";
-    return votes;
-  }
-
-  function newDay(size) {
-    return {
-      night: null,
-      deaths: [],
-      speakFrom: "-",
-      dir: null,
-      votes: newVotes(size),
-      pkVotes: null,
-      out: [],
-      badge: "-",
-      note: ""
-    };
+  function newDay() {
+    return { note: "" };
   }
 
   function createGame(size, hasSheriff, now) {
@@ -32,16 +17,8 @@
       size: size,
       hasSheriff: hasSheriff,
       tab: "edit",
-      sheriff: hasSheriff ? {
-        status: {},
-        speakFrom: "-",
-        dir: null,
-        votes: newVotes(size),
-        pkVotes: null,
-        chief: "-",
-        note: ""
-      } : null,
-      days: [newDay(size)],
+      sheriff: hasSheriff ? { note: "" } : null,
+      days: [newDay()],
       players: players
     };
   }
@@ -51,17 +28,21 @@
     ["god", "神", "blue"],
     ["villager", "民", "blue"],
     ["bad", "壞", "red"],
-    ["wolf", "狼", "red"],
     ["third", "三", "purple"]
   ];
 
-  // Sheriff candidacy: undefined -> "run" -> "withdraw" -> undefined.
-  function cycleRun(sheriff, n) {
-    var key = String(n), cur = sheriff.status[key];
-    if (cur === undefined) sheriff.status[key] = "run";
-    else if (cur === "run") sheriff.status[key] = "withdraw";
-    else delete sheriff.status[key];
-  }
+  // The 換行 button is shown as a symbol and inserts a line break.
+  var NEWLINE = "↵";
+  // The backspace button, also shown as a symbol.
+  var BACKSPACE = "⇦";
+  // Closes the bar and leaves the note box (handled by the page, never inserted as text).
+  var CLOSE = "✕";
+  // Word rows exactly as the user laid them out.
+  var WORD_ROWS = [
+    ["好人", "狼", "警長", "預", "女", "發言", "順", "逆"],
+    ["查殺", "金水", "銀水", "昨晚", "平安夜", "出局", NEWLINE],
+    ["跳", "發", "毒", "帶", "站邊", "投", "遺言", "，", "。"]
+  ];
 
   // Two-digit seat label: 1 -> "01".
   function seatLabel(n) {
@@ -69,54 +50,30 @@
     return n < 10 ? "0" + n : String(n);
   }
 
-  function seatOptions(size) {
-    var opts = [];
-    for (var i = 1; i <= size; i++) opts.push([String(i), seatLabel(i)]);
-    return opts;
+  // Shortcut button rows for note boxes: seats 01..size in two equal rows (6+6 or 5+5), then the word rows.
+  // The seat rows end with close and backspace, so the control keys sit at the right edge.
+  function shortcuts(size) {
+    var rows = [], perRow = Math.ceil(size / 2);
+    for (var i = 1; i <= size; i++) {
+      if ((i - 1) % perRow === 0) rows.push([]);
+      rows[rows.length - 1].push(seatLabel(i));
+    }
+    rows[0].push(CLOSE);
+    rows[1].push(BACKSPACE);
+    return rows.concat(WORD_ROWS);
   }
 
-  function voteOptions(size) {
-    return [["-", "–"], ["abstain", "棄"], ["selfdestruct", "自爆"]].concat(seatOptions(size));
-  }
-
-  function sheriffVoteOptions(sheriff, current) {
-    var running = Object.keys(sheriff.status)
-      .filter(function (k) { return sheriff.status[k] === "run"; })
-      .map(Number)
-      .sort(function (a, b) { return a - b; })
-      .map(String);
-    // Keep a previously recorded vote visible even if that candidate withdrew.
-    if (/^\d+$/.test(String(current)) && running.indexOf(String(current)) === -1) running.push(String(current));
-    return [["-", "–"], ["abstain", "棄"], ["selfdestruct", "自爆"]].concat(running.map(function (k) { return [k, seatLabel(k)]; }));
-  }
-
-  function numberOptions(size) {
-    return [["-", "–"]].concat(seatOptions(size));
-  }
-
-  function badgeOptions(size) {
-    return [["-", "–"], ["tear", "撕毀"]].concat(seatOptions(size));
-  }
-
-  // Add or remove seat n in a sorted list of seat numbers.
-  function toggleSeat(list, n) {
-    var i = list.indexOf(n);
-    if (i === -1) list.push(n); else list.splice(i, 1);
-    list.sort(function (a, b) { return a - b; });
-  }
-
-  function toggleDeath(day, n) { toggleSeat(day.deaths, n); }
-
-  function toggleOut(day, n) { toggleSeat(day.out, n); }
-
-  // Older saves stored 出局 as a single "-" or "<num>" string; convert to a list of seats.
-  function migrate(data) {
-    data.games.forEach(function (g) {
-      g.days.forEach(function (d) {
-        if (!Array.isArray(d.out)) d.out = /^\d+$/.test(String(d.out)) ? [Number(d.out)] : [];
-      });
-    });
-    return data;
+  // Apply one shortcut tap to text with selection [start, end); returns the new text and caret.
+  // Words replace the selection with the word plus a trailing space, so consecutive taps never run together.
+  // The newline button inserts a line break instead (no space: it would only start the next line).
+  // Backspace works like the keyboard key: delete the selection, or else the one character before the caret.
+  function applyShortcut(text, start, end, snippet) {
+    if (snippet === BACKSPACE) {
+      if (start === end && start > 0) start--;
+      return { value: text.slice(0, start) + text.slice(end), caret: start };
+    }
+    var ins = snippet === NEWLINE ? "\n" : snippet + " ";
+    return { value: text.slice(0, start) + ins + text.slice(end), caret: start + ins.length };
   }
 
   function toggleMark(player, mark) {
@@ -124,19 +81,11 @@
   }
 
   function addDay(game) {
-    game.days.push(newDay(game.size));
+    game.days.push(newDay());
   }
 
   function removeLastDay(game) {
     if (game.days.length > 1) game.days.pop();
-  }
-
-  function addPk(block, size) {
-    if (block.pkVotes === null) block.pkVotes = newVotes(size);
-  }
-
-  function removePk(block) {
-    block.pkVotes = null;
   }
 
   function load(storage) {
@@ -145,7 +94,7 @@
     try {
       var data = JSON.parse(raw);
       if (!data || !Array.isArray(data.games)) throw new Error("bad shape");
-      return migrate(data);
+      return data;
     } catch (e) {
       // Keep the raw string so the next save cannot destroy the only copy.
       var backupKey = STORAGE_KEY + "-corrupt-" + Date.now();
@@ -162,23 +111,15 @@
 
   window.WN = {
     STORAGE_KEY: STORAGE_KEY,
-    newVotes: newVotes,
-    newDay: newDay,
+    CLOSE: CLOSE,
     createGame: createGame,
     MARKS: MARKS,
     seatLabel: seatLabel,
-    cycleRun: cycleRun,
-    voteOptions: voteOptions,
-    sheriffVoteOptions: sheriffVoteOptions,
-    numberOptions: numberOptions,
-    badgeOptions: badgeOptions,
-    toggleDeath: toggleDeath,
-    toggleOut: toggleOut,
+    shortcuts: shortcuts,
+    applyShortcut: applyShortcut,
     toggleMark: toggleMark,
     addDay: addDay,
     removeLastDay: removeLastDay,
-    addPk: addPk,
-    removePk: removePk,
     load: load,
     save: save
   };

@@ -17,6 +17,8 @@
   --purple-line: #523f78;
   --cyan: #22d3ee;         /* add/remove buttons (+ PK 重投, + 新增一天, ✕ 移除 PK, 刪除這天) */
   --cyan-line: #1b5e69;    /* their fainter border */
+  --alert: #ff4d4d;        /* close button of the shortcut bar: bright red */
+  --alert-line: #7a2626;   /* its fainter border */
   --idle: #9a9a9a;         /* text of unselected options */
   --idle-line: #2c2c2c;    /* border of unselected options */
 }
@@ -38,7 +40,7 @@ h1 { font-size: 24px; text-align: center; margin: 16px 0; color: var(--heading);
 h1, h2, h3 { font-weight: normal; }
 h2, h3 { font-size: 16px; margin: 0; }
 
-button, select, input, textarea {
+button, input, textarea {
   font: inherit;
   font-size: 16px;
   color: var(--fg);
@@ -49,30 +51,21 @@ button, select, input, textarea {
 }
 
 button { padding: 4px 10px; cursor: pointer; }
-select { padding: 4px 2px; max-width: 100%; }
 input[type="text"] { padding: 4px 8px; }
-/* Custom radio so the checked dot stays visible when disabled. */
-input[type="radio"] {
-  -webkit-appearance: none; appearance: none;
-  min-height: 0; width: 20px; height: 20px; margin: 0 4px 0 0; padding: 0;
-  border: 2px solid var(--fg); border-radius: 50%; vertical-align: middle;
-}
-input[type="radio"]:checked { background: radial-gradient(var(--fg) 0 45%, transparent 50%); }
-textarea { display: block; width: 100%; padding: 6px 8px; margin-top: 8px; resize: none; overflow-y: auto; }
+textarea { display: block; width: 100%; padding: 6px 8px; margin-top: 8px; resize: none; overflow-y: hidden; }
 textarea::placeholder { color: var(--idle); -webkit-text-fill-color: var(--idle); opacity: 1; }
 textarea:focus::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
 
 /* Keep view mode fully legible: no dimming on disabled controls. */
-button:disabled, select:disabled, input:disabled, textarea:disabled {
+button:disabled, input:disabled, textarea:disabled {
   color: var(--fg);
   opacity: 1;
   cursor: default;
 }
-select:disabled { -webkit-text-fill-color: var(--fg); }
 input:disabled, textarea:disabled { -webkit-text-fill-color: var(--fg); }
 
-/* Unselected options recede in gray; selected ones (rules further down) override this. */
-.chip, .mark, .radio, select, .chip:disabled, .mark:disabled, select:disabled { color: var(--idle); -webkit-text-fill-color: var(--idle); }
+/* Unselected marks recede in gray; selected ones (rules further down) override this. */
+.mark, .mark:disabled { color: var(--idle); -webkit-text-fill-color: var(--idle); }
 
 /* Home */
 .starts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -102,29 +95,11 @@ header .label { margin-left: auto; color: var(--muted); }
 }
 .block > h3 button { font-size: 14px; margin-left: auto; }
 .block > h3 { color: var(--heading); border-color: var(--heading); }
-.row { margin: 8px 0; }
-
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.chip { min-width: 40px; min-height: 40px; }
-/* Withdrawn: same green as chosen, told apart by the dashed border and strikethrough. */
-.chip.withdraw, .chip.withdraw:disabled { border: 1px dashed var(--sel); color: var(--sel-text); -webkit-text-fill-color: var(--sel-text); text-decoration: line-through; }
-
-/* Chosen values: colored only once something other than the default is picked. */
-.chip.run, .chip.on, .chip.run:disabled, .chip.on:disabled,
-select.set, select.set:disabled, .radio.on, textarea.filled {
+/* A note with text stands out like a chosen option. */
+textarea.filled {
   color: var(--sel-text); -webkit-text-fill-color: var(--sel-text);
   border-color: var(--sel); box-shadow: inset 0 0 0 1px var(--sel);
 }
-.radio { display: inline-flex; align-items: center; margin-right: 8px; white-space: nowrap; padding: 4px 10px 4px 6px; border: 1px solid var(--line); border-radius: 18px; }
-.radio.on input[type="radio"] { border-color: var(--sel-text); background: radial-gradient(var(--sel-text) 0 45%, transparent 50%); }
-
-.votes-section > div:first-child { margin-top: 8px; }
-.votes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 4px 0 8px; }
-.vote-cell { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.vote-cell select { flex: 1; min-width: 0; width: 100%; padding: 4px 0; }
-/* Sheriff candidates cannot vote: visibly locked. */
-.vote-cell.locked { color: var(--muted); }
-.vote-cell.locked select, .vote-cell.locked select:disabled { background: #1c1c1c; border-color: #2a2a2a; border-style: dashed; color: #555; -webkit-text-fill-color: #555; }
 
 .player { margin: 8px 0 12px; }
 .mark { min-width: 40px; margin-left: 4px; }
@@ -134,4 +109,11 @@ select.set, select.set:disabled, .radio.on, textarea.filled {
 .mark.on.purple, .mark.on.purple:disabled { --c: var(--purple); --c-line: var(--purple-line); }
 .mark.on, .mark.on:disabled { color: var(--c); -webkit-text-fill-color: var(--c); border-color: var(--c-line); box-shadow: inset 0 0 0 1px var(--c-line); }
 
-.add, .remove, .clear-all { color: var(--cyan); border-color: var(--cyan-line); }
+.add, .remove, .clear-all, .shortcuts button { color: var(--cyan); border-color: var(--cyan-line); }
+
+/* Shortcut bar above the focused note box: fixed rows; each button gets its text width plus an equal share of the spare room
+   (min-width keeps narrow symbols such as ↵ easy to tap). */
+.shortcuts { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 6px; background: #1d1d1d; border: 1px solid var(--line); border-radius: 8px; }
+.shortcut-row { display: flex; gap: 4px; }
+.shortcuts button { flex: 1 1 auto; white-space: nowrap; min-width: 34px; min-height: 34px; padding: 0 2px; font-size: 15px; }
+.shortcuts .close { color: var(--alert); border-color: var(--alert-line); }

@@ -149,10 +149,20 @@
     return el;
   }
 
-  // Grow the note box to fit its text (rows="3" stays the minimum, no maximum), so every line shows in both modes.
+  // Grow the note box with its text from 3 lines (rows="3"). In edit mode it stops at 5 lines and scrolls inside;
+  // in view mode (read-only) it has no maximum, so every line shows (user decision).
+  var MAX_EDIT_LINES = 5;
   function autosize(el) {
     el.style.height = "auto";
-    el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + "px";
+    var border = el.offsetHeight - el.clientHeight;
+    var fit = el.scrollHeight + border;
+    var max = Infinity;
+    if (!el.readOnly) {
+      var cs = getComputedStyle(el);
+      max = parseFloat(cs.lineHeight) * MAX_EDIT_LINES + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border;
+    }
+    el.style.height = Math.min(fit, max) + "px";
+    el.style.overflowY = fit > max ? "auto" : "hidden";
   }
 
   function commit(game) {

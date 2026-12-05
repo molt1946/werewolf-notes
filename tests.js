@@ -34,8 +34,9 @@ test("test_create_game_12_sheriff", () => {
   const g = WN.createGame(12, true, 1000);
   assertEq(g.id, "g_1000"); assertEq(g.title, "無標題"); assertEq(g.tab, "edit");
   assertEq(Object.keys(g.players).length, 12);
-  assertEq(g.days, [{ note: "" }]);
-  assertEq(g.sheriff, { note: "" });
+  assertEq(g.days, [{ speech: "", vote: "" }]);
+  assertEq(g.sheriff, { speech: "", vote: "" });
+  assertEq(g.players["1"], { mark: null, flag: null, note: "" });
 });
 test("test_create_game_10_normal_has_no_sheriff", () => {
   const g = WN.createGame(10, false, 1);
@@ -77,9 +78,9 @@ test("test_shortcuts_seats_then_words", () => {
   // Why: the user taps these instead of typing; seats match the table size, and word rows follow the user's layout.
   assertEq(WN.shortcuts(12), [
     ["01", "02", "03", "04", "05", "06", "✕"], ["07", "08", "09", "10", "11", "12", "⇦"],
-    ["好人", "狼", "警長", "預", "女", "發言", "順", "逆"],
+    ["投", "警長", "預", "女", "發言", "順", "逆"],
     ["查殺", "金水", "銀水", "昨晚", "平安夜", "出局", "↵"],
-    ["跳", "發", "毒", "帶", "站邊", "投", "遺言", "，", "。"]]);
+    ["警徽流", "站邊", "踩", "狼坑", "，", "。"]]);
   // 10 players: two rows of five, not 6+4.
   assertEq(WN.shortcuts(10).slice(0, 2), [["01", "02", "03", "04", "05", "✕"], ["06", "07", "08", "09", "10", "⇦"]]);
 });
@@ -100,12 +101,17 @@ test("test_newline_button_inserts_line_break", () => {
   // Why: the ↵ (換行) button starts a new line for the next record; a label or trailing space there would be noise.
   assertEq(WN.applyShortcut("07 ", 3, 3, "↵"), { value: "07 \n", caret: 4 });
 });
-test("test_toggle_mark", () => {
-  const p = { mark: null, note: "" };
-  WN.toggleMark(p, "bad"); assertEq(p.mark, "bad");
-  WN.toggleMark(p, "third"); assertEq(p.mark, "third");
-  WN.toggleMark(p, "third"); assertEq(p.mark, null);
+test("test_load_upgrades_single_note_games", () => {
+  // Why: games saved before the speech/vote split must keep what was written (it moves to the speech box).
+  const s = fakeStorage();
+  s.setItem(WN.STORAGE_KEY, JSON.stringify({ games: [{ id: "g_1", size: 10, sheriff: { note: "S" },
+    days: [{ note: "D1" }], players: { "1": { mark: "bad", note: "P" } } }] }));
+  const g = WN.load(s).games[0];
+  assertEq(g.sheriff, { speech: "S", vote: "" });
+  assertEq(g.days, [{ speech: "D1", vote: "" }]);
+  assertEq(g.players["1"], { mark: "bad", note: "P", flag: null });
 });
+test("test_flags", () => assertEq(WN.FLAGS, ["！", "？"]));
 test("test_marks_have_no_wolf", () => {
   // Why: v2 dropped 狼 to keep the row short; 壞 covers it.
   assertEq(WN.MARKS.map(m => m[1]), ["好", "神", "民", "壞", "三"]);

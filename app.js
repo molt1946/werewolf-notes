@@ -143,23 +143,16 @@
     el.addEventListener("input", function () {
       obj[key] = el.value;
       el.classList.toggle("filled", el.value !== "");
-      autosize(el);
       if (pendingTimer !== null) clearTimeout(pendingTimer);
       pendingTimer = setTimeout(persist, 500);
     });
     return el;
   }
 
-  // Grow the note box with its text from 3 lines (rows="3") up to 5; past that it scrolls inside (user decision).
-  var MAX_NOTE_LINES = 5;
+  // Grow the note box to fit its text (rows="3" stays the minimum, no maximum), so every line shows in both modes.
   function autosize(el) {
     el.style.height = "auto";
-    var cs = getComputedStyle(el);
-    var border = el.offsetHeight - el.clientHeight;
-    var max = parseFloat(cs.lineHeight) * MAX_NOTE_LINES + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border;
-    var fit = el.scrollHeight + border;
-    el.style.height = Math.min(fit, max) + "px";
-    el.style.overflowY = fit > max ? "auto" : "hidden";
+    el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + "px";
   }
 
   function commit(game) {
@@ -249,44 +242,56 @@
     var el = bindNote(h("textarea", { rows: "3", placeholder: "個人筆記..." }), obj, key);
     el.addEventListener("focus", function () { if (!el.readOnly) showShortcuts(el, game.size); });
     el.addEventListener("blur", hideShortcuts);
+    el.addEventListener("input", function () { autosize(el); });
     return el;
   }
 
+  // One heading plus one note box; extra is an optional element placed at the right of the heading.
+  function noteSection(game, title, obj, key, extra) {
+    return h("section", { class: "block" }, h("h3", {}, title, extra || null), noteBox(game, obj, key));
+  }
+
   function sheriffSection(game) {
-    return h("section", { class: "block sheriff" },
-      h("h3", {}, "上警"),
-      noteBox(game, game.sheriff, "note"));
+    return [noteSection(game, "上警-發言", game.sheriff, "speech"), noteSection(game, "上警-投票", game.sheriff, "vote")];
   }
 
   function daySection(game, day, i) {
     var isLast = i === game.days.length - 1;
     var N = i + 1;
-    return h("section", { class: "block day" },
-      h("h3", {}, "第" + N + "天",
-        isLast && N >= 2 ? h("button", {
-          type: "button", class: "edit-only remove",
-          onclick: function () {
-            if (!confirm("刪除第" + N + "天？")) return;
-            WN.removeLastDay(game);
-            commit(game);
-          }
-        }, "刪除這天") : null),
-      noteBox(game, day, "note"));
+    var remove = isLast && N >= 2 ? h("button", {
+      type: "button", class: "edit-only remove",
+      onclick: function () {
+        if (!confirm("刪除第" + N + "天？")) return;
+        WN.removeLastDay(game);
+        commit(game);
+      }
+    }, "刪除這天") : null;
+    return [noteSection(game, "第" + N + "天-發言", day, "speech", remove), noteSection(game, "第" + N + "天-投票", day, "vote")];
   }
 
+  // A dropdown bound to p[key]; the first option (shown as "-") means none (null).
+  function pick(game, p, key, options, colorOf) {
+    var sel = h("select", {
+      class: colorOf && p[key] ? "on " + colorOf(p[key]) : "",
+      onchange: function () { p[key] = sel.value === "" ? null : sel.value; commit(game); }
+    }, h("option", { value: "" }, "-"), options.map(function (o) {
+      return h("option", { value: o[0] }, o[1]);
+    }));
+    sel.value = p[key] === null ? "" : p[key];
+    return sel;
+  }
+
+  // Compact player rows (one line each) so every seat fits on one phone screen; the note has no shortcut bar.
   function playersSection(game) {
     var rows = [h("h3", {}, "玩家筆記")];
+    function markColor(v) { return WN.MARKS.filter(function (m) { return m[0] === v; })[0][2]; }
     function playerRow(n) {
       var p = game.players[String(n)];
       return h("div", { class: "player" },
-        h("div", {}, WN.seatLabel(n) + "號 ", WN.MARKS.map(function (m) {
-          return h("button", {
-            type: "button",
-            class: "mark" + (p.mark === m[0] ? " on " + m[2] : ""),
-            onclick: function () { WN.toggleMark(p, m[0]); commit(game); }
-          }, m[1]);
-        })),
-        noteBox(game, p, "note"));
+        h("span", { class: "seat" }, WN.seatLabel(n)),
+        pick(game, p, "mark", WN.MARKS, markColor),
+        pick(game, p, "flag", WN.FLAGS.map(function (f) { return [f, f]; }), function () { return "green"; }),
+        bindNote(h("input", { type: "text" }), p, "note"));
     }
     for (var n = 1; n <= game.size; n++) rows.push(playerRow(n));
     return h("section", { class: "block players" }, rows);

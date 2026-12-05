@@ -3,13 +3,14 @@
   // v2 uses a new key: v1 games had structured fields v2 no longer shows, and the user chose not to carry them over.
   var STORAGE_KEY = "werewolf-notes-v2";
 
+  // Each day (and the sheriff election) has two note boxes: speeches and votes.
   function newDay() {
-    return { note: "" };
+    return { speech: "", vote: "" };
   }
 
   function createGame(size, hasSheriff, now) {
     var players = {};
-    for (var i = 1; i <= size; i++) players[String(i)] = { mark: null, note: "" };
+    for (var i = 1; i <= size; i++) players[String(i)] = { mark: null, flag: null, note: "" };
     return {
       id: "g_" + now,
       createdAt: now,
@@ -17,7 +18,7 @@
       size: size,
       hasSheriff: hasSheriff,
       tab: "edit",
-      sheriff: hasSheriff ? { note: "" } : null,
+      sheriff: hasSheriff ? newDay() : null,
       days: [newDay()],
       players: players
     };
@@ -31,6 +32,9 @@
     ["third", "三", "purple"]
   ];
 
+  // Second per-player dropdown: a free-form emphasis the player picks (no meaning is inferred from it).
+  var FLAGS = ["！", "？"];
+
   // The 換行 button is shown as a symbol and inserts a line break.
   var NEWLINE = "↵";
   // The backspace button, also shown as a symbol.
@@ -39,9 +43,9 @@
   var CLOSE = "✕";
   // Word rows exactly as the user laid them out.
   var WORD_ROWS = [
-    ["好人", "狼", "警長", "預", "女", "發言", "順", "逆"],
+    ["投", "警長", "預", "女", "發言", "順", "逆"],
     ["查殺", "金水", "銀水", "昨晚", "平安夜", "出局", NEWLINE],
-    ["跳", "發", "毒", "帶", "站邊", "投", "遺言", "，", "。"]
+    ["警徽流", "站邊", "踩", "狼坑", "，", "。"]
   ];
 
   // Two-digit seat label: 1 -> "01".
@@ -76,10 +80,6 @@
     return { value: text.slice(0, start) + ins + text.slice(end), caret: start + ins.length };
   }
 
-  function toggleMark(player, mark) {
-    player.mark = player.mark === mark ? null : mark;
-  }
-
   function addDay(game) {
     game.days.push(newDay());
   }
@@ -88,12 +88,29 @@
     if (game.days.length > 1) game.days.pop();
   }
 
+  // Games saved before the speech/vote split keep their single note as the speech note.
+  function upgrade(game) {
+    function split(o) {
+      if (o && o.speech === undefined) {
+        o.speech = o.note || "";
+        o.vote = "";
+        delete o.note;
+      }
+    }
+    split(game.sheriff);
+    game.days.forEach(split);
+    Object.keys(game.players).forEach(function (k) {
+      if (game.players[k].flag === undefined) game.players[k].flag = null;
+    });
+  }
+
   function load(storage) {
     var raw = storage.getItem(STORAGE_KEY);
     if (raw === null || raw === undefined) return { games: [] };
     try {
       var data = JSON.parse(raw);
       if (!data || !Array.isArray(data.games)) throw new Error("bad shape");
+      data.games.forEach(upgrade);
       return data;
     } catch (e) {
       // Keep the raw string so the next save cannot destroy the only copy.
@@ -114,10 +131,10 @@
     CLOSE: CLOSE,
     createGame: createGame,
     MARKS: MARKS,
+    FLAGS: FLAGS,
     seatLabel: seatLabel,
     shortcuts: shortcuts,
     applyShortcut: applyShortcut,
-    toggleMark: toggleMark,
     addDay: addDay,
     removeLastDay: removeLastDay,
     load: load,
